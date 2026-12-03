@@ -1,31 +1,25 @@
 pluginManagement {
     repositories {
-        maven { setUrl("https://jitpack.io") }
-        maven { setUrl("https://maven.aliyun.com/nexus/content/groups/public/") }
-        maven { setUrl("https://maven.aliyun.com/nexus/content/repositories/jcenter") }
-        maven { setUrl("https://maven.aliyun.com/nexus/content/repositories/google") }
-        maven { setUrl("https://maven.aliyun.com/nexus/content/repositories/gradle-plugin") }
-        google {
-            content {
-                includeGroupByRegex("com\\.android.*")
-                includeGroupByRegex("com\\.google.*")
-                includeGroupByRegex("androidx.*")
-            }
-        }
+        // GitHub runner 在境外：google / mavenCentral 直连最快，
+        // 国内 aliyun 镜像对 runner 反而是负优化（实测解析插件时 502/超时，
+        // 会导致 KSP 这类只在 Central 上有的插件解析失败）。所以这里把官方源放最前。
+        google()
         mavenCentral()
         gradlePluginPortal()
+        maven { setUrl("https://jitpack.io") }
+        maven { setUrl("https://maven.aliyun.com/nexus/content/groups/public/") }
+        maven { setUrl("https://maven.aliyun.com/nexus/content/repositories/google") }
     }
 }
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
-        maven { setUrl("https://jitpack.io") }
-        maven { setUrl("https://maven.aliyun.com/nexus/content/groups/public/") }
-        maven { setUrl("https://maven.aliyun.com/nexus/content/repositories/jcenter") }
-        maven { setUrl("https://maven.aliyun.com/nexus/content/repositories/google") }
-        maven { url "https://s01.oss.sonatype.org/content/groups/public" }
         google()
         mavenCentral()
+        maven { setUrl("https://jitpack.io") }
+        maven { url "https://s01.oss.sonatype.org/content/groups/public" }
+        maven { setUrl("https://maven.aliyun.com/nexus/content/groups/public/") }
+        maven { setUrl("https://maven.aliyun.com/nexus/content/repositories/google") }
     }
 }
 rootProject.name = "SplitLanzou"
