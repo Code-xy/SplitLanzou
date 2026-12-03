@@ -327,9 +327,16 @@ object LanzouRepository {
   }
 
   suspend fun getConfig() = coroutineScope {
-    Get<ConfigModel>(LanzouApplication.CONFIG_URL) {
-      converter = SerializationConverter(rawData = true, ignoreCode = true)
-    }.await()
+    try {
+      Get<ConfigModel>(LanzouApplication.CONFIG_URL) {
+        converter = SerializationConverter(rawData = true, ignoreCode = true)
+      }.await()
+    } catch (e: Exception) {
+      // raw.githubusercontent 在国内经常连不上，退到 jsDelivr 兜底
+      Get<ConfigModel>(LanzouApplication.CONFIG_URL_BACKUP) {
+        converter = SerializationConverter(rawData = true, ignoreCode = true)
+      }.await()
+    }
   }
 
   private fun getFileRealName(fileInfoModel: FileInfoModel) {

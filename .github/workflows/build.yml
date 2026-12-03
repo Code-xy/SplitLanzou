@@ -113,7 +113,29 @@ jobs:
           git commit -m "ci: run ${{ github.run_number }} ${GITHUB_SHA::8}" || exit 0
           git push -f origin HEAD:ci-logs
 
-      - name: 打 tag 时发布 Release
+      # ── 发版闭环：打 v* tag 时 ───────────────────────────────
+      # 1) 把 build.gradle 里的版本号同步进 version.json（客户端就是靠它做更新提示）
+      # 2) 在 master 上单独提交一个 commit（不覆盖 tag 内容，[skip ci] 避免再来一轮构建）
+      # 3) 发布 Release，APK 挂成资产
+      - name: 同步 version.json
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          set -e
+          VCODE=$(grep -oP "versionCode\s+\K[0-9]+" app/build.gradle | head -1)
+          VNAME=$(grep -oP "versionName\s+\"\K[^\"]+" app/build.gradle | head -1)
+          echo "同步版本: $VNAME ($VCODE)"
+          git config user.name  "ci-bot"
+          git config user.email "ci-bot@local"
+          git remote set-url origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+          # 基于 master 最新提交操作，绝不回写 tag 内容
+          git fetch origin master
+          git checkout -B ci-version-sync origin/master
+          python3 -c "import json,datetime; p='version.json'; d=json.load(open(p,encoding='utf-8')); d['version']='$VNAME'; d['versionCode']=$VCODE; d['url']='https://github.com/${{ github.repository }}/releases/latest'; d['date']=datetime.date.today().isoformat(); json.dump(d,open(p,'w',encoding='utf-8'),ensure_ascii=False,indent=2)"
+          git add version.json
+          git commit -m "chore: sync version.json -> v$VNAME ($VCODE) [skip ci]" || exit 0
+          git push origin ci-version-sync:master || true
+
+      - name: 发布 Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:

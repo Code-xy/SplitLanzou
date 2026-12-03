@@ -18,6 +18,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.IOException;
+import java.util.concurrent.TimeUnit;
 
 import okhttp3.Call;
 import okhttp3.Callback;
@@ -34,11 +35,17 @@ public class UpdateUtils {
     private static final String TAG = "UpdateUtils";
 
     /**
-     * 更新地址（github pages 部署的静态 json 地址）
+     * 更新检查地址列表。按顺序尝试，任意一个成功就停止。
+     * <p>
+     * 指向本仓库 master 的 version.json：想发新版只需要
+     * 1) 打一个 v* tag（CI 会自动出包并发布 Release）
+     * 2) 把 version.json 的 version / versionCode / content 改掉
+     * 客户端就会收到更新提示，点"更新"直接跳到本仓库 Release 页。
      */
-    @Deprecated
-    private static final String URL = "https://yu2002s.github.io/SplitLanzou/version.json";
-    private static final String URL_GITEE = "https://gitee.com/jdy2002/SplitLanzou/raw/master/version.json";
+    private static final String[] UPDATE_URLS = {
+            "https://cdn.jsdelivr.net/gh/Code-xy/SplitLanzou@master/version.json",
+            "https://raw.githubusercontent.com/Code-xy/SplitLanzou/master/version.json",
+    };
 
     /**
      * 检查更新
@@ -46,27 +53,45 @@ public class UpdateUtils {
      * @param context activity
      */
     public static void checkUpdate(Activity context) {
-        OkHttpClient okHttpClient = new OkHttpClient();
-        Request request = new Request.Builder()
-                .url(URL_GITEE)
+        OkHttpClient okHttpClient = new OkHttpClient.Builder()
+                .connectTimeout(10, TimeUnit.SECONDS)
+                .readTimeout(15, TimeUnit.SECONDS)
                 .build();
-        okHttpClient.newCall(request).enqueue(new Callback() {
+        tryNext(context, okHttpClient, 0, null);
+    }
+
+    /**
+     * 依次尝试每个更新地址
+     */
+    private static void tryNext(Activity context, OkHttpClient client, int index, String lastError) {
+        if (index >= UPDATE_URLS.length) {
+            context.runOnUiThread(() -> Toast.makeText(context,
+                    "检查更新失败，可前往设置手动获取更新\n" + (lastError == null ? "" : lastError),
+                    Toast.LENGTH_LONG).show());
+            return;
+        }
+        Request request = new Request.Builder()
+                .url(UPDATE_URLS[index])
+                .build();
+        okhttp3.Call call = client.newCall(request);
+        call.enqueue(new Callback() {
             @Override
-            public void onFailure(@NonNull Call call, @NonNull IOException e) {
-                context.runOnUiThread(() ->
-                        Toast.makeText(context, "网络被墙，检查更新失败，可前往设置手动获取更新\n" + e.getMessage(),
-                                Toast.LENGTH_LONG).show()
-                );
+            public void onFailure(@NonNull okhttp3.Call c, @NonNull IOException e) {
+                tryNext(context, client, index + 1, e.getMessage());
             }
 
             @Override
-            public void onResponse(@NonNull Call call, @NonNull Response response) throws IOException {
+            public void onResponse(@NonNull okhttp3.Call c, @NonNull Response response) throws IOException {
                 ResponseBody body = response.body();
                 if (body == null) {
-                    Log.i(TAG, "update -> responseBody is null.");
+                    tryNext(context, client, index + 1, "响应为空");
                     return;
                 }
                 String json = body.string();
+                if (!json.trim().startsWith("{")) {
+                    tryNext(context, client, index + 1, "响应不是 JSON");
+                    return;
+                }
                 handleUpdate(context, json);
             }
         });
@@ -115,7 +140,7 @@ public class UpdateUtils {
                 .setMessage(content)
                 .setPositiveButton("取消", null)
                 .setNeutralButton("Github主页", ((dialog, which) -> {
-                    context.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(LanzouApplication.GITHUB_HOME)));
+                    context.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(LanzouApplication.RELEASES_URL)));
                 }))
                 .setNegativeButton("更新", (dialog, which) ->
                         context.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)))

@@ -48,7 +48,23 @@ class LanzouApplication : Application() {
 
     const val HOST_LOGIN = HOST + "account.php?action=login"
 
-    const val CONFIG_URL = "https://gitee.com/jdy2002/SplitLanzou/raw/master/config.json"
+    /**
+     * 本仓库标识（fork 后改这里即可完全接自己的更新链路）
+     */
+    const val REPO = "Code-xy/SplitLanzou"
+
+    /**
+     * 远程配置地址（下载解析服务列表）。
+     * 指向本仓库 master 的 config.json —— 以后直接改仓库里的 config.json 就能远程改客户端行为，
+     * 不用重新发版。
+     */
+    const val CONFIG_URL = "https://raw.githubusercontent.com/$REPO/master/config.json"
+
+    /**
+     * 远程配置备用地址。
+     * raw.githubusercontent.com 在国内经常连不上，用 jsDelivr 做兜底。
+     */
+    const val CONFIG_URL_BACKUP = "https://cdn.jsdelivr.net/gh/$REPO@master/config.json"
 
     /**
      * 下载、解析服务 Api 接口地址
@@ -75,9 +91,14 @@ class LanzouApplication : Application() {
     @Deprecated("接口失效，已废弃")
     const val SHARE_FOLDER_URL = "https://lzy.jdynb.xyz/share/folder/"
 
-    const val GITHUB_HOME = "https://github.com/Yu2002s/SplitLanzou"
+    const val GITHUB_HOME = "https://github.com/$REPO"
 
-    const val GITEE_HOME = "https://gitee.com/jdy2002/SplitLanzou"
+    /**
+     * 发布页：打 tag 后 CI 会自动发布新版本，App 内检查更新会跳到这里
+     */
+    const val RELEASES_URL = "https://github.com/$REPO/releases"
+
+    const val GITEE_HOME = "https://github.com/$REPO"
 
     const val APP_SHARE_URL = "https://jdy2002.lanzoue.com/b041xpw2d"
 
