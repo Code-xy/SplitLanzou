@@ -1,0 +1,123 @@
+
+Welcome to Gradle 8.13!
+
+Here are the highlights of this release:
+ - Daemon JVM auto-provisioning
+ - Enhancements for Scala plugin and JUnit testing
+ - Improvements for build authors and plugin developers
+
+For more details see https://docs.gradle.org/8.13/release-notes.html
+
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.13/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+Calculating task graph as no cached configuration is available for tasks: assembleRelease
+
+> Configure project :app
+WARNING: The option setting 'android.defaults.buildfeatures.buildconfig=true' is deprecated.
+The current default is 'false'.
+It will be removed in version 10.0 of the Android Gradle plugin.
+To keep using this feature, add the following to your module-level build.gradle files:
+    android.buildFeatures.buildConfig = true
+or from Android Studio, click: `Refactor` > `Migrate BuildConfig to Gradle Build Files`.
+ksp-2.1.21-2.0.1 is too old for kotlin-2.2.0. Please upgrade ksp or downgrade kotlin-gradle-plugin to 2.1.21.
+ksp-2.1.21-2.0.1 is too old for kotlin-2.2.0. Please upgrade ksp or downgrade kotlin-gradle-plugin to 2.1.21.
+ksp-2.1.21-2.0.1 is too old for kotlin-2.2.0. Please upgrade ksp or downgrade kotlin-gradle-plugin to 2.1.21.
+ksp-2.1.21-2.0.1 is too old for kotlin-2.2.0. Please upgrade ksp or downgrade kotlin-gradle-plugin to 2.1.21.
+ksp-2.1.21-2.0.1 is too old for kotlin-2.2.0. Please upgrade ksp or downgrade kotlin-gradle-plugin to 2.1.21.
+ksp-2.1.21-2.0.1 is too old for kotlin-2.2.0. Please upgrade ksp or downgrade kotlin-gradle-plugin to 2.1.21.
+ksp-2.1.21-2.0.1 is too old for kotlin-2.2.0. Please upgrade ksp or downgrade kotlin-gradle-plugin to 2.1.21.
+ksp-2.1.21-2.0.1 is too old for kotlin-2.2.0. Please upgrade ksp or downgrade kotlin-gradle-plugin to 2.1.21.
+ksp-2.1.21-2.0.1 is too old for kotlin-2.2.0. Please upgrade ksp or downgrade kotlin-gradle-plugin to 2.1.21.
+ksp-2.1.21-2.0.1 is too old for kotlin-2.2.0. Please upgrade ksp or downgrade kotlin-gradle-plugin to 2.1.21.
+
+> Task :app:preBuild UP-TO-DATE
+> Task :app:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :app:preReleaseBuild UP-TO-DATE
+> Task :app:buildKotlinToolingMetadata
+> Task :app:extractProguardFiles
+> Task :app:generateReleaseResValues
+> Task :app:generateReleaseResources
+> Task :app:dataBindingMergeDependencyArtifactsRelease
+> Task :app:mergeReleaseJniLibFolders
+> Task :app:checkReleaseDuplicateClasses
+> Task :app:dataBindingTriggerRelease
+> Task :app:generateReleaseBuildConfig
+> Task :app:mergeReleaseNativeLibs
+
+> Task :app:stripReleaseDebugSymbols
+Unable to strip the following libraries, packaging them as they are: libimage_processing_util_jni.so, libsurface_util_jni.so.
+
+> Task :app:checkReleaseAarMetadata
+> Task :app:extractReleaseNativeSymbolTables
+> Task :app:mergeReleaseNativeDebugMetadata NO-SOURCE
+> Task :app:mapReleaseSourceSetPaths
+> Task :app:extractDeepLinksRelease
+> Task :app:createReleaseCompatibleScreenManifests
+> Task :app:javaPreCompileRelease
+> Task :app:desugarReleaseFileDependencies
+> Task :app:mergeReleaseStartupProfile
+> Task :app:processReleaseMainManifest
+> Task :app:processReleaseManifest
+> Task :app:processReleaseManifestForPackage
+> Task :app:packageReleaseResources
+> Task :app:mergeReleaseArtProfile
+> Task :app:mergeReleaseShaders
+> Task :app:compileReleaseShaders NO-SOURCE
+> Task :app:generateReleaseAssets UP-TO-DATE
+> Task :app:mergeReleaseAssets
+> Task :app:parseReleaseLocalResources
+> Task :app:compressReleaseAssets
+> Task :app:extractReleaseVersionControlInfo
+> Task :app:validateSigningRelease
+> Task :app:writeReleaseAppMetadata
+> Task :app:writeReleaseSigningConfigVersions
+> Task :app:collectReleaseDependencies
+> Task :app:sdkReleaseDependencyData
+> Task :app:mergeReleaseResources
+> Task :app:dataBindingGenBaseClassesRelease
+> Task :app:processReleaseResources
+> Task :app:optimizeReleaseResources
+> Task :app:mergeExtDexRelease
+> Task :app:kspReleaseKotlin
+> Task :app:kaptGenerateStubsReleaseKotlin
+> Task :app:kaptReleaseKotlin
+
+> Task :app:compileReleaseKotlin
+w: file:///home/runner/work/SplitLanzou/SplitLanzou/app/src/main/java/com/lanzou/cloud/ui/activity/AboutAppActivity.kt:20:67 'val APP_DONATE: String' is deprecated. 接口失效，已废弃.
+w: file:///home/runner/work/SplitLanzou/SplitLanzou/app/src/main/java/com/lanzou/cloud/ui/activity/WebActivity.kt:88:7 'fun setSaveFormData(p0: Boolean): Unit' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/SplitLanzou/SplitLanzou/app/src/main/java/com/lanzou/cloud/utils/DisplayUtils.kt:40:5 'val defaultDisplay: Display!' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/SplitLanzou/SplitLanzou/app/src/main/java/com/lanzou/cloud/utils/DisplayUtils.kt:40:20 'val width: Int' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/SplitLanzou/SplitLanzou/app/src/main/java/com/lanzou/cloud/utils/DisplayUtils.kt:48:5 'val defaultDisplay: Display!' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/SplitLanzou/SplitLanzou/app/src/main/java/com/lanzou/cloud/utils/DisplayUtils.kt:48:20 'val height: Int' is deprecated. Deprecated in Java.
+
+> Task :app:compileReleaseJavaWithJavac
+Note: Some input files use or override a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+Note: /home/runner/work/SplitLanzou/SplitLanzou/app/src/main/java/com/lanzou/cloud/adapter/FileSelectorAdapter.java uses unchecked or unsafe operations.
+Note: Recompile with -Xlint:unchecked for details.
+
+> Task :app:processReleaseJavaRes
+> Task :app:generateReleaseLintVitalReportModel
+> Task :app:mergeReleaseJavaResource
+> Task :app:dexBuilderRelease
+> Task :app:mergeReleaseGlobalSynthetics
+> Task :app:mergeDexRelease
+> Task :app:compileReleaseArtProfile
+> Task :app:lintVitalAnalyzeRelease
+> Task :app:lintVitalReportRelease
+> Task :app:lintVitalRelease
+> Task :app:packageRelease
+> Task :app:assembleRelease
+> Task :app:createReleaseApkListingFileRedirect
+
+[Incubating] Problems report is available at: file:///home/runner/work/SplitLanzou/SplitLanzou/build/reports/problems/problems-report.html
+
+Deprecated Gradle features were used in this build, making it incompatible with Gradle 9.0.
+
+You can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.
+
+For more on this, please refer to https://docs.gradle.org/8.13/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
+
+BUILD SUCCESSFUL in 1m 44s
+56 actionable tasks: 56 executed
+Configuration cache entry stored.
