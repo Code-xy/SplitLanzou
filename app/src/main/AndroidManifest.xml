@@ -123,6 +123,13 @@
         <activity
             android:name=".ui.cloud.selector.PhoneFileActivity"
             android:label="选择手机文件上传" />
+        <!-- 调试上传入口：刻意不导出，只有 adb/root 能触发，用于自动化回归测试 -->
+        <activity
+            android:name=".ui.activity.DebugUploadActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay" />
         <activity
             android:name=".ui.activity.RecycleFileActivity"
             android:label="回收站" />
