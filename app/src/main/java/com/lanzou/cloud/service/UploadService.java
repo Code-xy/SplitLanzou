@@ -1,11 +1,17 @@
 package com.lanzou.cloud.service;
 
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.app.Service;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Binder;
+import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
@@ -15,6 +21,7 @@ import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.app.NotificationCompat;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -28,6 +35,7 @@ import com.lanzou.cloud.data.Upload;
 import com.lanzou.cloud.event.OnFileIOListener;
 import com.lanzou.cloud.event.OnUploadListener;
 import com.lanzou.cloud.network.Repository;
+import com.lanzou.cloud.ui.activity.TransmissionListActivity;
 import com.lanzou.cloud.utils.SpJavaUtils;
 
 import java.io.BufferedWriter;
@@ -37,10 +45,11 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStreamWriter;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -77,9 +86,95 @@ public class UploadService extends Service {
 
     private final Repository repository = Repository.getInstance();
 
-    private final Map<Upload, Future<?>> uploadMap = new TreeMap<>();
+    /**
+     * 上传任务表。
+     * <p>
+     * 原来用 TreeMap，比较器是 {@link Upload#compareTo}（按 time 毫秒倒序）。
+     * 批量上传时多个文件会在同一毫秒内创建，compareTo 返回 0，TreeMap 会当作同一个 key
+     * 互相覆盖，前面的任务从队列里消失，表现就是"上传中断/任务丢失"。
+     * 这里改用 LinkedHashMap，需要排序时在 {@link #getUploadList()} 里单独做。
+     */
+    private final Map<Upload, Future<?>> uploadMap = new LinkedHashMap<>();
 
     private final List<OnUploadListener> uploadListeners = new ArrayList<>();
+
+    /**
+     * 上传通知渠道
+     */
+    private static final String UPLOAD_CHANNEL_ID = "lanzou_upload_channel";
+
+    /**
+     * 上传通知 id
+     */
+    private static final int UPLOAD_NOTIFICATION_ID = 0x1051;
+
+    /**
+     * 当前是否已提升为前台服务
+     */
+    private boolean foreground = false;
+
+    /**
+     * 上传期间把 Service 提升为前台服务。
+     * <p>
+     * 原来是纯 bind 的普通 Service，App 切到后台大约 1 分钟后系统就会回收进程，
+     * 正在进行的上传/分片会被直接掐断，用户看到的就是"上传到一半自己断了"。
+     * 提升为前台服务后系统不会回收，上传可以一直跑到结束。
+     */
+    private void ensureForeground() {
+        if (foreground) {
+            return;
+        }
+        try {
+            NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && manager != null) {
+                NotificationChannel channel = new NotificationChannel(
+                        UPLOAD_CHANNEL_ID, "上传任务", NotificationManager.IMPORTANCE_LOW);
+                channel.setShowBadge(false);
+                manager.createNotificationChannel(channel);
+            }
+            Intent intent = new Intent(this, TransmissionListActivity.class);
+            intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            int pendingFlags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                    ? PendingIntent.FLAG_IMMUTABLE : 0;
+            PendingIntent pendingIntent = PendingIntent.getActivity(this, 0, intent, pendingFlags);
+            Notification notification = new NotificationCompat.Builder(this, UPLOAD_CHANNEL_ID)
+                    .setSmallIcon(android.R.drawable.stat_sys_upload)
+                    .setContentTitle("蓝奏云 · 后台上传中")
+                    .setContentText("正在上传文件，请勿强制关闭应用")
+                    .setContentIntent(pendingIntent)
+                    .setOngoing(true)
+                    .setOnlyAlertOnce(true)
+                    .setPriority(NotificationCompat.PRIORITY_LOW)
+                    .build();
+            startForeground(UPLOAD_NOTIFICATION_ID, notification);
+            foreground = true;
+        } catch (Throwable e) {
+            // Android 12+ 在后台不允许启动前台服务（ForegroundServiceStartNotAllowedException），
+            // Android 14 要求调用时机在前台且声明 foregroundServiceType。
+            // 这里失败就降级成普通 service，绝不因为通知问题阻断上传。
+            Log.w(TAG, "startForeground failed: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 队列里已经没有正在跑的任务时退出前台服务
+     */
+    private void stopForegroundIfIdle() {
+        if (!foreground) {
+            return;
+        }
+        for (Upload task : uploadMap.keySet()) {
+            if (!task.isComplete() && !task.isStop()) {
+                return;
+            }
+        }
+        foreground = false;
+        try {
+            stopForeground(true);
+        } catch (Throwable e) {
+            Log.w(TAG, "stopForeground failed: " + e.getMessage());
+        }
+    }
 
     public void addUploadListener(OnUploadListener listener) {
         if (uploadListeners.contains(listener)) {
@@ -124,7 +219,10 @@ public class UploadService extends Service {
     }
 
     public List<Upload> getUploadList() {
-        return new ArrayList<>(uploadMap.keySet());
+        List<Upload> list = new ArrayList<>(uploadMap.keySet());
+        // Upload.compareTo 按 time 倒序（最新在前）
+        Collections.sort(list);
+        return list;
     }
 
     private void updateUploadStatus(Upload upload) {
@@ -168,6 +266,8 @@ public class UploadService extends Service {
     private void stopUpload(Future<?> future, Upload upload) {
         upload.stop();
         updateUploadStatus(upload);
+        // OkHttp 不会响应线程中断，必须直接 cancel 掉正在飞行的 Call，否则"停止"后还在继续传
+        repository.cancelUpload(upload.getPath());
         // 停止上传
         if (future.cancel(true)) {
             Log.d(TAG, "stop upload success");
@@ -212,6 +312,7 @@ public class UploadService extends Service {
         } else if (repository.getUploadPath() == -1) {
             Toast.makeText(this, "不建议把缓存目录设置为根目录，请去设置修改", Toast.LENGTH_SHORT).show();
         }
+        ensureForeground();
         paths.stream().distinct()
                 .forEach(path -> {
                             Upload upload = createUpload(path, folderId, folderName);
@@ -233,6 +334,7 @@ public class UploadService extends Service {
         } else if (repository.getUploadPath() == -1) {
             Toast.makeText(this, "不建议把缓存目录设置为根目录，请去设置修改", Toast.LENGTH_SHORT).show();
         }
+        ensureForeground();
         Upload upload = createUpload(path, folderId, folderName);
         upload.setListener(listener);
         Toast.makeText(this, upload.getName() + "已加入上传队列", Toast.LENGTH_SHORT).show();
@@ -252,11 +354,11 @@ public class UploadService extends Service {
                 // always
                 // 删除队列
                 if (upload.isComplete()) {
-                    // uploadMap.remove(upload);
-                    uploadMap.put(upload, null);
+                    uploadMap.remove(upload);
                     mHandler.post(() -> Toast.makeText(UploadService.this, upload.getName() + "上传完成", Toast.LENGTH_SHORT).show());
                 }
                 Log.d(TAG, "finish Upload");
+                mHandler.post(UploadService.this::stopForegroundIfIdle);
             }
         });
     }
@@ -541,6 +643,13 @@ public class UploadService extends Service {
     @Override
     public void onDestroy() {
         super.onDestroy();
+        if (foreground) {
+            foreground = false;
+            try {
+                stopForeground(true);
+            } catch (Throwable ignored) {
+            }
+        }
         if (!executor.isShutdown()) {
             executor.shutdownNow();
         }

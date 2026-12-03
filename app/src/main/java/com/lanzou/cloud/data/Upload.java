@@ -368,6 +368,12 @@ public class Upload extends LitePalSupport implements Parcelable, Comparable<Upl
     }
 
     @Override
+    public int hashCode() {
+        // 必须与 equals 保持一致（按文件路径），否则放到 HashMap/LinkedHashMap 里会重复存两份
+        return getPath() == null ? 0 : getPath().hashCode();
+    }
+
+    @Override
     public int compareTo(Upload o) {
         return o.time.compareTo(time);
     }

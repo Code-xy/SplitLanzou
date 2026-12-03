@@ -1,7 +1,7 @@
 {
-  "version": "1.9.0",
-  "versionCode": 29,
-  "content": "1.支持访问 /Android/data/ 目录\n2.修复下载失败问题，【请在设置中下载服务选择->lz.qaiu.top】\n\n【如有问题可前往github/gitee首页反馈】",
+  "version": "1.9.1",
+  "versionCode": 30,
+  "content": "1. 修复本地上传网盘中途中断的问题（上传超时从 30s 放宽到 600s，并对失败分片自动重试 3 次）\n2. 上传/下载改为前台服务，App 切后台或锁屏不再被系统回收导致任务中断\n3. 修复同时上传多个文件时任务互相覆盖、列表里任务莫名消失的问题\n4. 修复点击“停止”后上传实际仍在继续的问题（现在会真正断开连接）\n5. 下载读超时放宽到 300s，避免 CDN 抖动导致大文件断流",
   "url": "https://lz.qaiu.top/parser?url=https://jdy2002.lanzoue.com/irIWx4332kxg",
   "date": "2026-08-18"
 }

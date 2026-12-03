@@ -7,19 +7,25 @@ plugins {
 }
 
 android {
-    // 签名配置，直接写死
+    // 签名配置。
+    // 原版写死了作者本机的 Windows 路径，CI / 其他机器上会直接构建失败。
+    // 这里改成：优先读环境变量，否则用仓库内的 signing/dev-release.jks。
+    def releaseStoreFile = System.getenv('LANZOU_KEYSTORE') ?: rootProject.file('signing/dev-release.jks').absolutePath
+    def releaseStorePass = System.getenv('LANZOU_STORE_PASSWORD') ?: 'lanzou-dev-2026'
+    def releaseKeyAlias = System.getenv('LANZOU_KEY_ALIAS') ?: 'lanzou'
+    def releaseKeyPass = System.getenv('LANZOU_KEY_PASSWORD') ?: 'lanzou-dev-2026'
     signingConfigs {
         debug {
-            storeFile file('D:\\jdy2002\\appkey\\jdy.jks')
-            storePassword 'jdy200255'
-            keyAlias 'jdy2002'
-            keyPassword 'jdy200255'
+            storeFile file(releaseStoreFile)
+            storePassword releaseStorePass
+            keyAlias releaseKeyAlias
+            keyPassword releaseKeyPass
         }
         release {
-            storeFile file('D:\\jdy2002\\appkey\\jdy.jks')
-            storePassword 'jdy200255'
-            keyAlias 'jdy2002'
-            keyPassword 'jdy200255'
+            storeFile file(releaseStoreFile)
+            storePassword releaseStorePass
+            keyAlias releaseKeyAlias
+            keyPassword releaseKeyPass
         }
     }
     namespace 'com.lanzou.cloud'
@@ -29,11 +35,11 @@ android {
         applicationId "com.lanzou.cloud"
         minSdk 24
         targetSdk 35
-        versionCode 29
-        versionName "1.9.0"
+        versionCode 30
+        versionName "1.9.1"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
-        signingConfig signingConfigs.debug
+        signingConfig signingConfigs.release
     }
 
     buildTypes {

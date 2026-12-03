@@ -93,10 +93,28 @@ public class Repository {
     private static final Pattern splitFilePattern = Pattern
             .compile("(.+)\\.([a-zA-Z]+\\d?)\\[(\\d+)]\\." + UploadService.SPLIT_FILE_EXTENSION);
 
+    /**
+     * 普通接口超时时间（秒）
+     */
+    private static final long API_TIMEOUT_SECONDS = 30;
+
+    /**
+     * 上传超时时间（秒）
+     * <p>
+     * 分片最大 95MB，上传耗时 + 蓝奏云服务端转存耗时都可能超过 30 秒，
+     * 原来的 30 秒会在传输中途抛出 SocketTimeoutException，表现为"上传中断"。
+     */
+    private static final long UPLOAD_TIMEOUT_SECONDS = 600;
+
+    /**
+     * 上传失败自动重试次数
+     */
+    public static final int UPLOAD_MAX_RETRY = 3;
+
     private final OkHttpClient okHttpClient = new OkHttpClient.Builder()
-            .readTimeout(30, TimeUnit.SECONDS)
-            .writeTimeout(30, TimeUnit.SECONDS)
-            .connectTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(API_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .writeTimeout(API_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .connectTimeout(API_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .sslSocketFactory(SSLSocketClient.getSSLSocketFactory(), SSLSocketClient.geX509tTrustManager())
             .hostnameVerifier(SSLSocketClient.getHostnameVerifier())
             .addInterceptor(new Interceptor() {
@@ -121,6 +139,36 @@ public class Repository {
             })
             .build();
 
+    /**
+     * 上传专用 OkHttp：长超时、关闭底层自动重连。
+     * <p>
+     * 重试交给 {@link #uploadFile(File, Long, OnFileIOListener, String)} 的 for 循环控制，
+     * 这样可以保证每次重试都重新构造请求体、进度计数从 0 开始，不会出现重试后半包或进度翻倍。
+     */
+    /**
+     * 下载专用 OkHttp：把读超时放宽到 300 秒。
+     * <p>
+     * 原来的 30 秒读超时是"两次读到数据之间的最大间隔"，CDN 抖动/切网时会被触发，
+     * 具体表现就是大文件下到一半直接断流。
+     */
+    private final OkHttpClient downloadOkHttpClient = okHttpClient.newBuilder()
+            .readTimeout(300, TimeUnit.SECONDS)
+            .writeTimeout(API_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .connectTimeout(API_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .build();
+
+    private final OkHttpClient uploadOkHttpClient = okHttpClient.newBuilder()
+            .readTimeout(UPLOAD_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .writeTimeout(UPLOAD_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .connectTimeout(API_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(false)
+            .build();
+
+    /**
+     * 正在进行的上传请求，path -> Call，用于用户点击"停止"时立刻掐断 IO
+     */
+    private final Map<String, Call<?>> runningUploadCalls = new java.util.concurrent.ConcurrentHashMap<>();
+
     private static final String BASE_URL = "https://up.woozooo.com";
 
     private static final String RECYCLE_BIN_URL = BASE_URL + "/mydisk.php?item=recycle";
@@ -135,6 +183,14 @@ public class Repository {
             .build();
 
     private final LanzouService lanzouService = retrofit.create(LanzouService.class);
+
+    /**
+     * 上传专用接口实例（走长超时 client）
+     */
+    private final LanzouService uploadLanzouService = retrofit.newBuilder()
+            .client(uploadOkHttpClient)
+            .build()
+            .create(LanzouService.class);
 
     private User user = getSavedUser();
 
@@ -288,20 +344,79 @@ public class Repository {
         }
         Log.d(TAG, "uploadFile: " + file);
         Log.d(TAG, "fileName: " + fileName + ", " + "extension: " + extension + ", mimeType: " + mimeType);
-        RequestBody requestBody = RequestBody.create(MediaType.parse(mimeType), file);
-        MultipartBody multipartBody = new MultipartBody.Builder()
-                .setType(MultipartBody.FORM)
-                .addFormDataPart("task", "1")
-                .addFormDataPart("folder_id", String.valueOf(folderId))
-                .addFormDataPart("upload_file", fileName, requestBody)
-                .build();
-        FileRequestBody fileRequestBody = new FileRequestBody(multipartBody, listener);
-        LanzouUploadResponse response = get(lanzouService.uploadFile(fileRequestBody));
-        Log.d(TAG, "uploadResponse: " + response);
-        if (response != null && response.getStatus() == 1) {
-            return response.getUploadInfos().get(0);
+        String key = file.getAbsolutePath();
+        LanzouUploadResponse.UploadInfo result = null;
+        for (int attempt = 1; attempt <= UPLOAD_MAX_RETRY; attempt++) {
+            // 每次重试都重新构造请求体：MultipartBody 可重复写出，但进度包装器 FileRequestBody 的计数是一次性的
+            RequestBody requestBody = RequestBody.create(MediaType.parse(mimeType), file);
+            MultipartBody multipartBody = new MultipartBody.Builder()
+                    .setType(MultipartBody.FORM)
+                    .addFormDataPart("task", "1")
+                    .addFormDataPart("folder_id", String.valueOf(folderId))
+                    .addFormDataPart("upload_file", fileName, requestBody)
+                    .build();
+            FileRequestBody fileRequestBody = new FileRequestBody(multipartBody, listener);
+            Call<LanzouUploadResponse> call = uploadLanzouService.uploadFile(fileRequestBody);
+            runningUploadCalls.put(key, call);
+            try {
+                retrofit2.Response<LanzouUploadResponse> httpResponse = call.execute();
+                LanzouUploadResponse response = httpResponse.body();
+                Log.d(TAG, "uploadResponse(attempt " + attempt + "): " + response);
+                if (response != null && response.getStatus() == 1
+                        && response.getUploadInfos() != null
+                        && !response.getUploadInfos().isEmpty()) {
+                    result = response.getUploadInfos().get(0);
+                    break;
+                }
+                // 服务端明确拒绝（4xx，例如容量/类型限制），重试没有意义
+                if (httpResponse.code() >= 400 && httpResponse.code() < 500) {
+                    Log.w(TAG, "uploadFile rejected by server, code=" + httpResponse.code());
+                    break;
+                }
+            } catch (IOException e) {
+                if (call.isCanceled()) {
+                    Log.d(TAG, "uploadFile canceled by user");
+                    break;
+                }
+                Log.e(TAG, "uploadFile failed, attempt " + attempt + ": " + e);
+            } finally {
+                runningUploadCalls.remove(key);
+            }
+            if (attempt < UPLOAD_MAX_RETRY) {
+                try {
+                    // 退避重试，避免服务端瞬时限流时连续失败
+                    Thread.sleep(attempt * 1500L);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
         }
-        return null;
+        return result;
+    }
+
+    /**
+     * 立刻中断某个文件正在进行的上传请求。
+     * <p>
+     * OkHttp 的 Future.cancel 无法中断 socket 写入，必须拿到 Call 调 cancel 才能真正停掉。
+     *
+     * @param path 本地文件的绝对路径（上传队列里 Upload.path）
+     */
+    public void cancelUpload(@Nullable String path) {
+        if (path == null) {
+            return;
+        }
+        Call<?> call = runningUploadCalls.get(path);
+        if (call != null && !call.isCanceled()) {
+            call.cancel();
+        }
+    }
+
+    /**
+     * 该路径当前是否有正在飞行的上传请求
+     */
+    public boolean isUploading(@Nullable String path) {
+        return path != null && runningUploadCalls.containsKey(path);
     }
 
     /**
@@ -635,7 +750,7 @@ public class Repository {
         Request request = createRequest(url)
                 .addHeader("Range", "bytes=" + start + "-")
                 .build();
-        return okHttpClient.newCall(request).execute();
+        return downloadOkHttpClient.newCall(request).execute();
     }
 
     private String getHtml(String url) throws Exception {

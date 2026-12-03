@@ -1,8 +1,14 @@
 package com.lanzou.cloud.service;
 
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.app.Service;
+import android.content.Context;
 import android.content.Intent;
 import android.os.Binder;
+import android.os.Build;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.IBinder;
@@ -15,6 +21,7 @@ import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.app.NotificationCompat;
 
 import com.drake.engine.utils.FileUtils;
 import com.google.gson.Gson;
@@ -26,6 +33,7 @@ import com.lanzou.cloud.data.Upload;
 import com.lanzou.cloud.event.OnDownloadListener;
 import com.lanzou.cloud.model.FileInfoModel;
 import com.lanzou.cloud.network.Repository;
+import com.lanzou.cloud.ui.activity.TransmissionListActivity;
 import com.lanzou.cloud.utils.FileJavaUtils;
 
 import org.litepal.LitePal;
@@ -79,6 +87,90 @@ public class DownloadService extends Service {
      * 下载事件监听列表
      */
     private final List<OnDownloadListener> downloadListeners = new ArrayList<>();
+
+    /**
+     * 下载通知渠道
+     */
+    private static final String DOWNLOAD_CHANNEL_ID = "lanzou_download_channel";
+
+    /**
+     * 下载通知 id
+     */
+    private static final int DOWNLOAD_NOTIFICATION_ID = 0x1052;
+
+    /**
+     * 当前是否已提升为前台服务
+     */
+    private boolean foreground = false;
+
+    /**
+     * 下载期间把 Service 提升为前台服务，避免 App 退到后台后进程被系统回收导致下载中断。
+     */
+    private void ensureForeground() {
+        if (foreground) {
+            return;
+        }
+        try {
+            NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && manager != null) {
+                NotificationChannel channel = new NotificationChannel(
+                        DOWNLOAD_CHANNEL_ID, "下载任务", NotificationManager.IMPORTANCE_LOW);
+                channel.setShowBadge(false);
+                manager.createNotificationChannel(channel);
+            }
+            Intent intent = new Intent(this, TransmissionListActivity.class);
+            intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            int pendingFlags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                    ? PendingIntent.FLAG_IMMUTABLE : 0;
+            PendingIntent pendingIntent = PendingIntent.getActivity(this, 1, intent, pendingFlags);
+            Notification notification = new NotificationCompat.Builder(this, DOWNLOAD_CHANNEL_ID)
+                    .setSmallIcon(android.R.drawable.stat_sys_download)
+                    .setContentTitle("蓝奏云 · 后台下载中")
+                    .setContentText("正在下载文件，请勿强制关闭应用")
+                    .setContentIntent(pendingIntent)
+                    .setOngoing(true)
+                    .setOnlyAlertOnce(true)
+                    .setPriority(NotificationCompat.PRIORITY_LOW)
+                    .build();
+            startForeground(DOWNLOAD_NOTIFICATION_ID, notification);
+            foreground = true;
+        } catch (Throwable e) {
+            Log.w(TAG, "startForeground failed: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 队列里没有进行中的下载时退出前台服务
+     */
+    private void stopForegroundIfIdle() {
+        if (!foreground) {
+            return;
+        }
+        if (activeDownloadCount.get() > 0) {
+            return;
+        }
+        foreground = false;
+        try {
+            stopForeground(true);
+        } catch (Throwable e) {
+            Log.w(TAG, "stopForeground failed: " + e.getMessage());
+        }
+    }
+
+    private final java.util.concurrent.atomic.AtomicInteger activeDownloadCount =
+            new java.util.concurrent.atomic.AtomicInteger();
+
+    private void onDownloadStarted() {
+        activeDownloadCount.incrementAndGet();
+        ensureForeground();
+    }
+
+    private void onDownloadFinished() {
+        if (activeDownloadCount.decrementAndGet() < 0) {
+            activeDownloadCount.set(0);
+        }
+        mHandler.post(this::stopForegroundIfIdle);
+    }
 
     /**
      * 仓库实例
@@ -135,6 +227,22 @@ public class DownloadService extends Service {
         super.onCreate();
         downloadPath = getExternalFilesDir("Download");
         externalDownloadPath = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+    }
+
+    @Override
+    public void onDestroy() {
+        super.onDestroy();
+        if (foreground) {
+            foreground = false;
+            try {
+                stopForeground(true);
+            } catch (Throwable ignored) {
+            }
+        }
+        executorService.shutdownNow();
+        downloadMap.clear();
+        downloadListeners.clear();
+        mHandler.removeCallbacksAndMessages(null);
     }
 
     public void addDownloadListener(OnDownloadListener listener) {
@@ -270,6 +378,7 @@ public class DownloadService extends Service {
         if (files.isEmpty()) {
             return;
         }
+        ensureForeground();
         Toast.makeText(this, files.size() + "个文件已加入下载任务", Toast.LENGTH_SHORT).show();
         executorService.execute(() -> {
             files.forEach(fileInfoModel -> {
@@ -303,6 +412,7 @@ public class DownloadService extends Service {
      * @param name   文件名称
      */
     public void addDownload(long fileId, @Nullable String name) {
+        ensureForeground();
         // 如果只有文件的 id，则需要先通过 id 获取到文件的分享地址
         executorService.execute(() -> {
             LanzouUrl lanzouUrl = repository.getLanzouUrl(fileId);
@@ -404,6 +514,7 @@ public class DownloadService extends Service {
      * @param download 下载信息
      */
     private void prepareDownload(Download download) {
+        onDownloadStarted();
         try {
             // 进入准备状态中...
             download.prepare();
@@ -447,6 +558,8 @@ public class DownloadService extends Service {
 
                 mHandler.post(() -> Toast.makeText(this, download.getName() + "下载完成", Toast.LENGTH_SHORT).show());
             }
+            // 无论成功失败都要归还前台服务计数，否则会一直挂着常驻通知
+            onDownloadFinished();
         }
     }
 
