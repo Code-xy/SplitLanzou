@@ -84,8 +84,27 @@ public class Repository {
     };
 
     public static final String USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/%d.0.0.0 Safari/537.36 Edg/%d.0.0.0";
+    /**
+     * 固定版本的桌面浏览器 UA（实测 10/10 稳定通过上传）。
+     * <p>
+     * <b>必须在所有 OkHttp 请求上显式设置</b>：蓝奏云对「不像浏览器」的 UA 是
+     * <b>静默拒绝</b> —— HTTP 200 + 空 body（不是 4xx，也不是 JSON 错误）。
+     * 客户端侧只会看到 Gson 抛 {@code EOFException: End of input at line 1 column 1 path $}，
+     * 日志里完全看不到服务端态度。OkHttp 的默认 UA 是 {@code okhttp/4.x}，
+     * 实测 up.woozooo.com/html5up.php 会直接吞掉请求（返回空）。
+     * <p>
+     * 另外实测：UA 里缺 {@code AppleWebKit/537.36 (KHTML, like Gecko)} 同样被静默拒绝，
+     * 所以不要自己拼 UA，用这个常量。
+     */
+    public static final String BROWSER_USER_AGENT =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
     private static final String ACCEPT = "*/*";
     private static final String ACCEPT_LANGUAGE = "zh-CN,zh;q=0.9,en;q=0.8,en-GB;q=0.7,en-US;q=0.6";
+
+    /**
+     * 上传链路的响应体预览长度（字节），只用于日志诊断
+     */
+    private static final long UPLOAD_LOG_BODY_BYTES = 512L;
 
     private static final Pattern filePattern = Pattern
             .compile("(.+)\\.([a-zA-Z]+\\d?)\\.apk");
@@ -122,6 +141,18 @@ public class Repository {
                 @Override
                 public okhttp3.Response intercept(@NonNull Chain chain) throws IOException {
                     Request request = chain.request();
+                    // 统一伪装成桌面浏览器：蓝奏云对非浏览器 UA 静默返回空 body（见 BROWSER_USER_AGENT 注释）
+                    if (request.header("User-Agent") == null) {
+                        request = request.newBuilder()
+                                .header("User-Agent", BROWSER_USER_AGENT)
+                                .build();
+                    }
+                    if (request.header("Accept") == null) {
+                        request = request.newBuilder()
+                                .header("Accept", ACCEPT)
+                                .header("Accept-Language", ACCEPT_LANGUAGE)
+                                .build();
+                    }
                     String cookie = request.header("Cookie");
                     if (cookie == null && isLogin()) {
                         request = request.newBuilder()
@@ -162,6 +193,25 @@ public class Repository {
             .writeTimeout(UPLOAD_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .connectTimeout(API_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .retryOnConnectionFailure(false)
+            .addInterceptor(new Interceptor() {
+                @NonNull
+                @Override
+                public okhttp3.Response intercept(@NonNull Chain chain) throws IOException {
+                    // 观测性：服务端拒绝上传时是 200 + 空 body，Retrofit 只会在转换阶段抛
+                    // EOFException，拿不到状态码。这里把真实响应打出来，出问题一条日志定位。
+                    okhttp3.Response response = chain.proceed(chain.request());
+                    try {
+                        ResponseBody body = response.body();
+                        String preview = response.peekBody(UPLOAD_LOG_BODY_BYTES).string();
+                        Log.d(TAG, "upload http " + response.code()
+                                + ", contentLength=" + (body == null ? -1L : body.contentLength())
+                                + ", body=" + preview.replace("\n", " "));
+                    } catch (Throwable e) {
+                        Log.d(TAG, "upload http " + response.code() + " (peek body failed: " + e + ")");
+                    }
+                    return response;
+                }
+            })
             .build();
 
     /**
@@ -352,6 +402,10 @@ public class Repository {
             MultipartBody multipartBody = new MultipartBody.Builder()
                     .setType(MultipartBody.FORM)
                     .addFormDataPart("task", "1")
+                    // 站点自己的上传器（html5uploader3.js）formData 是 {'task':1,'vie':2,'ve':2}，
+                    // 这里保持一致，避免踩服务端按参数分支的坑
+                    .addFormDataPart("vie", "2")
+                    .addFormDataPart("ve", "2")
                     .addFormDataPart("folder_id", String.valueOf(folderId))
                     .addFormDataPart("upload_file", fileName, requestBody)
                     .build();
@@ -367,6 +421,11 @@ public class Repository {
                         && !response.getUploadInfos().isEmpty()) {
                     result = response.getUploadInfos().get(0);
                     break;
+                }
+                if (response != null) {
+                    // 服务端明确答复了（如「不能上传.bin格式的文件」/ 容量不足），把原话记下来，
+                    // 否则界面上只有一句「上传失败」，排查只能靠抓包
+                    Log.w(TAG, "uploadFile rejected: zt=" + response.getStatus() + ", info=" + response.getInfo());
                 }
                 // 服务端明确拒绝（4xx，例如容量/类型限制），重试没有意义
                 if (httpResponse.code() >= 400 && httpResponse.code() < 500) {
