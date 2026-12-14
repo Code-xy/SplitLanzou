@@ -1,0 +1,5 @@
+job_status=success
+sha=5288337ea4660fbdad2ada3b293acc8dcf168248
+ref=refs/tags/v1.9.2
+run=9
+sha256=9a6d0e01b5f03ec3597ecf9e0dbd3870c5398665236a4522281df1a9683a3db5
