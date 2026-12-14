@@ -106,6 +106,25 @@ public class Repository {
      */
     private static final long UPLOAD_LOG_BODY_BYTES = 512L;
 
+    /**
+     * 服务端返回 HTTP 200 + 空 body 时的用户提示。
+     * <p>
+     * 蓝奏云在「登录态失效」/「UA 被风控」这类情况下不是返回 4xx 或 JSON 错误，
+     * 而是 HTTP 200 + 空 body。客户端只会看到 Gson 的 {@code EOFException}，
+     * 界面上就是一句毫无信息量的「上传失败」，只能靠抓包才知道发生了什么。
+     */
+    private static final String EMPTY_RESPONSE_HINT = "服务端返回空响应，登录态可能已失效，请重新登录后再试";
+
+    /**
+     * 最近一次上传响应的 body 是否为空（由上传诊断拦截器写入）
+     */
+    private volatile boolean lastResponseEmptyBody;
+
+    /**
+     * 最近一次上传失败的原因（人话），由 {@code UploadService} 提示给用户
+     */
+    private volatile String lastUploadError;
+
     private static final Pattern filePattern = Pattern
             .compile("(.+)\\.([a-zA-Z]+\\d?)\\.apk");
 
@@ -203,9 +222,11 @@ public class Repository {
                     try {
                         ResponseBody body = response.body();
                         String preview = response.peekBody(UPLOAD_LOG_BODY_BYTES).string();
+                        lastResponseEmptyBody = preview.isEmpty();
                         Log.d(TAG, "upload http " + response.code()
                                 + ", contentLength=" + (body == null ? -1L : body.contentLength())
-                                + ", body=" + preview.replace("\n", " "));
+                                + ", body=" + preview.replace("\n", " ")
+                                + (lastResponseEmptyBody ? "  <== 空响应，登录态失效/被风控" : ""));
                     } catch (Throwable e) {
                         Log.d(TAG, "upload http " + response.code() + " (peek body failed: " + e + ")");
                     }
@@ -396,7 +417,9 @@ public class Repository {
         Log.d(TAG, "fileName: " + fileName + ", " + "extension: " + extension + ", mimeType: " + mimeType);
         String key = file.getAbsolutePath();
         LanzouUploadResponse.UploadInfo result = null;
+        lastUploadError = null;
         for (int attempt = 1; attempt <= UPLOAD_MAX_RETRY; attempt++) {
+            lastResponseEmptyBody = false;
             // 每次重试都重新构造请求体：MultipartBody 可重复写出，但进度包装器 FileRequestBody 的计数是一次性的
             RequestBody requestBody = RequestBody.create(MediaType.parse(mimeType), file);
             MultipartBody multipartBody = new MultipartBody.Builder()
@@ -425,6 +448,7 @@ public class Repository {
                 if (response != null) {
                     // 服务端明确答复了（如「不能上传.bin格式的文件」/ 容量不足），把原话记下来，
                     // 否则界面上只有一句「上传失败」，排查只能靠抓包
+                    lastUploadError = "服务端拒绝：" + response.getInfo();
                     Log.w(TAG, "uploadFile rejected: zt=" + response.getStatus() + ", info=" + response.getInfo());
                 }
                 // 服务端明确拒绝（4xx，例如容量/类型限制），重试没有意义
@@ -437,7 +461,12 @@ public class Repository {
                     Log.d(TAG, "uploadFile canceled by user");
                     break;
                 }
-                Log.e(TAG, "uploadFile failed, attempt " + attempt + ": " + e);
+                // 200 + 空 body 是蓝奏云「登录态失效 / UA 被风控」的典型表现，给用户一句人话
+                lastUploadError = lastResponseEmptyBody
+                        ? EMPTY_RESPONSE_HINT
+                        : "网络异常：" + e.getMessage();
+                Log.e(TAG, "uploadFile failed, attempt " + attempt + ": " + e
+                        + (lastResponseEmptyBody ? " (server answered 200 with EMPTY body)" : ""));
             } finally {
                 runningUploadCalls.remove(key);
             }
@@ -451,7 +480,21 @@ public class Repository {
                 }
             }
         }
+        if (result == null && lastUploadError == null) {
+            lastUploadError = "上传失败，请重试";
+        }
         return result;
+    }
+
+    /**
+     * 最近一次上传失败的原因（人话），供 UI 提示用户。
+     * <p>
+     * 例如「服务端返回空响应，登录态可能已失效」或「服务端拒绝：不能上传.bin格式的文件」。
+     * 没有具体原因时返回 {@code null}。
+     */
+    @Nullable
+    public String getLastUploadError() {
+        return lastUploadError;
     }
 
     /**

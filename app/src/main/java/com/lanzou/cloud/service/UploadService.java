@@ -232,6 +232,20 @@ public class UploadService extends Service {
         mHandler.sendMessage(msg);
     }
 
+    /**
+     * 把上层记录的具体失败原因提示给用户。
+     * <p>
+     * 以前无论什么原因都只显示「上传失败」，用户拿不到任何可行动信息；
+     * 现在至少有「登录态可能已失效，请重新登录」或服务端原话。
+     */
+    private void toastLastUploadError(Upload upload) {
+        String reason = repository.getLastUploadError();
+        String message = reason == null
+                ? upload.getName() + "上传失败"
+                : upload.getName() + "上传失败：" + reason;
+        mHandler.post(() -> Toast.makeText(UploadService.this, message, Toast.LENGTH_LONG).show());
+    }
+
     public void toggleUpload(Upload upload) {
         if (upload.isComplete()) {
             // do nothing
@@ -349,6 +363,7 @@ public class UploadService extends Service {
                 Log.d(TAG, "uploadError: " + e.getMessage());
                 // 哎呀上传出错了
                 upload.error();
+                toastLastUploadError(upload);
                 updateUploadStatus(upload);
             } finally {
                 // always
@@ -462,6 +477,7 @@ public class UploadService extends Service {
             // 上传失败
             Log.d(TAG, "uploadError");
             upload.error();
+            toastLastUploadError(upload);
         }
 
         // 更新状态
