@@ -81,14 +81,6 @@ jobs:
           find app/build/outputs/apk -name '*.apk' -exec cp {} out/ \; 2>/dev/null || true
           ls -lh out 2>/dev/null || true
 
-      - name: 上传 Artifact
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: splitlanzou-apk
-          path: |
-            out/*.apk
-            build.log
 
       - name: 回写日志到 ci-logs 分支
         if: always()
